@@ -4,7 +4,26 @@
 [![rank](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/wang1A1a/crashyard-physics-sandbox/rank.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-physics-sandbox-game-20261129-0300)
 [![reward](https://make.fun/badge/best-physics-sandbox-game-20261129-0300/wang1A1a/crashyard-physics-sandbox/reward.svg)](https://make.fun/bounty/best-physics-sandbox-game-20261129-0300?utm_source=github&utm_medium=readme&utm_campaign=best-physics-sandbox-game-20261129-0300)
 
-CRASHYARD 撞击工场 — a 2D physics sandbox game: build towers, bridges and wild machines with balls, boxes, planks, wheels, springs, ropes, bombs and rockets, then knock them down. Three challenges: Free Play, Knockdown and Bridge.
+CRASHYARD 撞击工场 — a 2D physics sandbox game: build towers, bridges and wild machines with balls, boxes, planks, wheels, springs, ropes, bombs and rockets, then knock them down. Six challenges: Free Play, Knockdown, Bridge, Tower, Catapult and Protect.
+
+## What's new in v1.1
+
+- **Three new challenges** — Tower （高塔挑战， stack crates and planks to reach the high star), Catapult （投石机， release the red ball down a steep ramp to smash the tower), Protect （护星挑战， shield the gold star from a rain of bombs for 20 seconds).
+- **Star rating & efficiency bonus** — every challenge scores 1–3 stars and a +50/+100/+150 efficiency bonus based on how few pieces you used versus par. The bridge challenge shows it as "★★★ +150 efficiency".
+- **Bridge fixes** — the cargo now freezes solid before launch (no more slow creep off the planks), and a slow wheel reliably rolls over a plank step instead of bouncing back.
+- **Living title screen** — the title panel moved to a small corner card so the yard stays visible, and a pendulum swings behind it while the title is up.
+- **Gentler protect bombs** — the bombs that rain on the Protect challenge have a smaller blast (radius 120, power 400) so a roof overhead is enough to keep the star safe; full-strength bombs still launch it clean off its pedestal.
+
+## Challenges
+
+| Challenge | Goal |
+| --- | --- |
+| Free Play 自由搭建 | Build anything — drag the blue ball, knock the stars off the shelf |
+| Knockdown 推倒挑战 | Throw balls or plant bombs — knock all 5 stars to the ground |
+| Bridge 搭桥挑战 | Lay planks across the gap, press LAUNCH, roll the golden wheel to the flag |
+| Tower 高塔挑战 | Stack crates and planks to reach the high star |
+| Catapult 投石机 | Grab the red ball and throw it down the ramp — or drop a crate on it to knock it over the stop |
+| Protect 护星挑战 | Shield the star! Bombs fall every 2s — survive 20s |
 
 ## Run it
 

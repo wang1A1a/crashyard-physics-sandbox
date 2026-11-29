@@ -29,6 +29,7 @@ const tabsEl = document.getElementById('challenge-tabs');
 const gravityEl = document.getElementById('gravity-label');
 
 const game = createGame(seed);
+window.__game = game; // Debug/test hook: the automated tests drive the game through this.
 const renderer = createRenderer(canvas);
 const audio = createAudio();
 game.onSounds({

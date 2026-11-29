@@ -40,7 +40,6 @@ export function stageShot(name, game) {
     // One long plank resting on both lips of the gap, nearly flush with the
     // ground so the cargo wheel rolls straight across it.
     game.spawnPlank(660, 617, 940, 617);
-    game.spawnPlank(500, 560, 560, 610);
     game.launchCargo();
     runSteps(game, 2.6);
     return { screen: SCREEN_PLAY };

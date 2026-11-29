@@ -35,6 +35,9 @@ export const CHALLENGES = [
   { id: 'free', label: '自由搭建', blurb: 'Build anything. Knock the gold stars off their shelf.' },
   { id: 'knockdown', label: '推倒挑战', blurb: 'Knock all 5 stars off the tower. Balls and bombs are free.' },
   { id: 'bridge', label: '搭桥挑战', blurb: 'Span the gap with planks, then press LAUNCH and roll the golden wheel to the flag.' },
+  { id: 'tower', label: '高塔挑战', blurb: 'Stack crates and planks to reach the high star. Use as little as you can.' },
+  { id: 'catapult', label: '投石机', blurb: 'Drop weight on the short arm, fling the ball at the far tower!' },
+  { id: 'protect', label: '护星挑战', blurb: 'Bombs are falling! Shield the gold star for 20 seconds!' },
 ];
 
 export const PALETTE = {

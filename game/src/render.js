@@ -392,20 +392,23 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawPanel(title, lines, prompt) {
-    const w = 800;
-    const h = 150 + lines.length * 34;
-    const x = (FIELD.width - w) / 2;
-    const y = (FIELD.height - h) / 2;
+  function drawPanel(title, lines, prompt, opts = {}) {
+    const w = opts.w ?? 800;
+    const baseH = opts.baseH ?? 150;
+    const h = baseH + lines.length * 34;
+    const x = opts.x ?? (FIELD.width - w) / 2;
+    const y = opts.y ?? (FIELD.height - h) / 2;
+    const titleSize = opts.titleSize ?? 46;
+    const cx = x + w / 2;
     ctx.fillStyle = 'rgba(16, 22, 32, 0.88)';
     roundRect(ctx, x, y, w, h, 16);
     ctx.fill();
     ctx.strokeStyle = PALETTE.panelEdge;
     ctx.lineWidth = 2;
     ctx.stroke();
-    text(title, FIELD.width / 2, y + 64, 46, PALETTE.text, 'center', '800');
-    lines.forEach((line, i) => text(line, FIELD.width / 2, y + 108 + i * 34, 20, PALETTE.muted, 'center'));
-    text(prompt, FIELD.width / 2, y + h - 28, 20, PALETTE.accent, 'center', '700');
+    text(title, cx, y + 64, titleSize, PALETTE.text, 'center', '800');
+    lines.forEach((line, i) => text(line, cx, y + 108 + i * 34, 20, PALETTE.muted, 'center'));
+    text(prompt, cx, y + h - 28, 20, PALETTE.accent, 'center', '700');
   }
 
   function draw(game, input, screen) {
@@ -429,7 +432,9 @@ export function createRenderer(canvas) {
     drawParticles(particles);
     drawGhost(input);
     // In-world hint strip at the top of the field, under the DOM bar.
-    if (state.messageTimer > 0 && state.message) {
+    // Hidden on the title screen: the title panel already occupies the
+    // top-left, and the strip would overlap it.
+    if (screen !== SCREEN_TITLE && state.messageTimer > 0 && state.message) {
       ctx.fillStyle = 'rgba(16, 22, 32, 0.75)';
       const w = Math.min(860, 40 + state.message.length * 9);
       roundRect(ctx, (FIELD.width - w) / 2, 64, w, 36, 10);
@@ -437,12 +442,12 @@ export function createRenderer(canvas) {
       text(state.message, FIELD.width / 2, 89, 18, PALETTE.text, 'center', '600');
     }
     if (screen === SCREEN_TITLE) {
+      // Small panel tucked in the top-left corner so the living yard —
+      // and the swinging pendulum — stay visible in the middle.
       drawPanel('CRASHYARD 撞击工场', [
         'Build towers, bridges and wild machines — then knock them down.',
         '搭建高塔、桥梁和疯狂机器，再把它们推倒！',
-        'Grab 抓取 · Ball 球 · Plank 木板 · Bomb 炸弹 · Rocket 推进器',
-        'Drag bodies to throw them · Space 暂停 · R 重置',
-      ], 'Click anywhere or press Space to play 点击开始');
+      ], 'Click anywhere or press Space to play 点击开始', { x: 24, y: 24, w: 620, baseH: 136, titleSize: 40 });
     } else if (screen === SCREEN_PAUSED) {
       drawPanel('Paused 已暂停', ['The world is holding its breath.', 'Press P / Space to resume'], '按 P 或空格继续');
     } else if (state.complete && state.completeText) {

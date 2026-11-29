@@ -34,6 +34,11 @@ export function makeCircle(x, y, radius, opts = {}) {
     isCargo: opts.isCargo ?? false,
     bomb: opts.bomb ?? false,
     fuse: opts.fuse ?? 0,
+    // Per-bomb blast tuning (protect mode uses gentler bombs so a roof
+    // overhead is enough to keep the star safe). Defaults are the classic
+    // bomb: radius 180, power 620.
+    blastRadius: opts.blastRadius ?? 180,
+    blastPower: opts.blastPower ?? 620,
     rocket: opts.rocket ?? false,
     burn: opts.burn ?? 0,
     thrust: 0,
@@ -326,6 +331,29 @@ export function createPhysics(onImpact, onExplode) {
       const ddy = ly - cy;
       const d = Math.hypot(ddx, ddy);
       if (d >= circle.r) return 0;
+      // Step-up assist: a circle rolling into a low, near-flat wooden step
+      // (a plank lying on the ground) climbs it instead of bouncing back
+      // off the corner. Only when the contact is on the top edge from the
+      // side, the step is at most 10px, and the circle is moving mostly
+      // horizontally toward the plank. The lift is positional; the 0.85
+      // slowdown applies only on a hard first engagement (step > 4px), so
+      // the wheel does not stall while it rolls up over several frames.
+      if (rect.material === 'wood' && Math.abs(rect.angle) < 0.1
+        && cy === -rect.h / 2 && Math.abs(lx) > rect.w / 2) {
+        const stepH = ly + circle.r + rect.h / 2;
+        const vx = circle.vx;
+        if (stepH > 0 && stepH <= 10 && Math.abs(vx) > 60
+          && Math.abs(vx) > Math.abs(circle.vy) * 1.5
+          && Math.sign(vx) === Math.sign(rect.x - circle.x)
+          && ly < -rect.h / 2 - circle.r * 0.2) {
+          const topY = rect.y - rect.h / 2;
+          circle.y = topY - circle.r;
+          if (stepH > 4 && Math.abs(vx) <= 300) circle.vx *= 0.85;
+          if (circle.vy > 0) circle.vy = 0;
+          circle.sleeping = false; circle.sleepTimer = 0;
+          return 0;
+        }
+      }
       const rc = Math.cos(rect.angle);
       const rs = Math.sin(rect.angle);
       nx = (ddx / d) * rc - (ddy / d) * rs;
@@ -542,7 +570,7 @@ export function createPhysics(onImpact, onExplode) {
           b.fuse -= h;
           if (b.fuse <= 0) {
             b.dead = true;
-            explode(b.x, b.y, 180, 620);
+            explode(b.x, b.y, b.blastRadius ?? 180, b.blastPower ?? 620);
             if (events) events.push({ type: EVENT_EXPLODE, x: b.x, y: b.y });
           }
         }

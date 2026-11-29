@@ -1,7 +1,7 @@
 // Crashyard's game state: score, challenge progress, spawning, and the rules
 // that turn physics events into points. No drawing and no DOM in here —
 // main.js wires this to the renderer and the toolbar.
-import { FIELD, STEP } from './config.js';
+import { CHALLENGES, FIELD, STEP } from './config.js';
 import { createPhysics, makeCircle, makeRect, EVENT_EXPLODE } from './physics.js';
 import { createParticles } from './particles.js';
 import { createRandom } from './random.js';
@@ -35,6 +35,7 @@ export function createGame(randomSeed = 1) {
     stars: 0,
     starsTotal: 0,
     ballsUsed: 0,
+    boxesUsed: 0,
     planksUsed: 0,
     elapsed: 0,
     paused: false,
@@ -46,6 +47,12 @@ export function createGame(randomSeed = 1) {
     hint: '',
     launched: false,
     best: 0,
+    winOnStars: false,
+    par: null,
+    failed: false,
+    bombTimer: 0,
+    efficiencyAwarded: false,
+    starStart: null,
   };
 
   function showMessage(text, seconds = 3) {
@@ -58,20 +65,55 @@ export function createGame(randomSeed = 1) {
     if (x !== undefined) particles.popup(x, y, text ?? `+${points}`);
   }
 
+  function starStr(n) { return '★'.repeat(n) + '☆'.repeat(3 - n); }
+
+  /** Efficiency rating for the current challenge: 3 stars at par or better. */
+  function efficiency() {
+    if (!state.par) return { stars: 1, bonus: 50 };
+    let usage;
+    let par;
+    if (state.par.planks !== undefined) { usage = state.planksUsed; par = state.par.planks; }
+    else if (state.par.pieces !== undefined) {
+      usage = state.ballsUsed + state.planksUsed + state.boxesUsed; par = state.par.pieces;
+    } else if (state.par.balls !== undefined) { usage = state.ballsUsed; par = state.par.balls; }
+    else return { stars: 1, bonus: 50 };
+    const stars = usage <= par ? 3 : usage <= par + 2 ? 2 : 1;
+    return { stars, bonus: stars === 3 ? 150 : stars === 2 ? 100 : 50 };
+  }
+
+  /** Award the one-time efficiency bonus at completion; returns the rating. */
+  function awardEfficiency(x, y) {
+    const e = efficiency();
+    if (!state.efficiencyAwarded) {
+      state.efficiencyAwarded = true;
+      addScore(e.bonus, x, y, `+${e.bonus} EFFICIENCY`);
+    }
+    return e;
+  }
+
   function loadChallenge(id) {
     state.challenge = id;
     state.stars = 0;
     state.starsTotal = 0;
     state.ballsUsed = 0;
+    state.boxesUsed = 0;
     state.planksUsed = 0;
     state.elapsed = 0;
     state.complete = false;
     state.completeText = '';
     state.launched = false;
+    state.failed = false;
+    state.bombTimer = 0;
+    state.efficiencyAwarded = false;
+    state.starStart = null;
     const info = buildChallenge(physics, id);
     state.starsTotal = info.targets;
     state.goal = info.goal;
     state.hint = info.hint;
+    state.winOnStars = info.winOnStars ?? false;
+    state.par = info.par ?? null;
+    const starBody = physics.bodies.find((b) => b.isTarget);
+    if (starBody) state.starStart = { x: starBody.x, y: starBody.y };
     showMessage(info.hint, 4);
   }
 
@@ -90,6 +132,7 @@ export function createGame(randomSeed = 1) {
     const size = 46 + random() * 14;
     const b = makeRect(x, y, size, size, { material: 'crate', color: '#d9a05b', density: 0.9 });
     physics.addBody(b);
+    state.boxesUsed += 1;
     return b;
   }
 
@@ -100,9 +143,10 @@ export function createGame(randomSeed = 1) {
     return b;
   }
 
-  function spawnBomb(x, y) {
+  function spawnBomb(x, y, blastRadius = 180, blastPower = 620) {
     const b = makeCircle(x, y, 17, {
       material: 'bomb', color: '#2b2f36', restitution: 0.3, friction: 0.5, bomb: true, fuse: 1.5,
+      blastRadius, blastPower,
     });
     b.label = 'bomb';
     physics.addBody(b);
@@ -137,9 +181,11 @@ export function createGame(randomSeed = 1) {
     if (state.challenge !== 'bridge') return false;
     const cargo = physics.bodies.find((b) => b.isCargo && !b.dead);
     if (!cargo) return false;
+    cargo.sleeping = false;
+    cargo.sleepTimer = 0;
     cargo.vx = 320;
     cargo.vy = -60;
-    cargo.sleep = 0;
+    cargo.angVel = 0;
     state.launched = true;
     showMessage('Cargo rolling! Keep the bridge up!', 2.5);
     return true;
@@ -172,19 +218,32 @@ export function createGame(randomSeed = 1) {
     for (const b of physics.bodies) {
       if (b.isTarget && !b.targetCounted && b.y > FIELD.groundY - 44) {
         b.targetCounted = true;
-        state.stars += 1;
-        addScore(100, b.x, b.y - 30, '+100 STAR!');
-        particles.starBurst(b.x, b.y);
-        if (starSound) starSound();
-        // Only the knockdown challenge is won by stars; the bridge is won
-        // at the flag, and free play has no win state.
-        if (state.stars >= state.starsTotal && !state.complete && state.challenge === 'knockdown') {
-          state.complete = true;
-          state.completeText = `All ${state.starsTotal} stars down! Tower demolished!`;
-          addScore(150, b.x, b.y - 70, '+150 BONUS');
-          if (winSound) winSound();
-        } else if (state.challenge === 'free' && state.stars >= state.starsTotal) {
-          showMessage('All stars down! Build a tower and do it again!', 3);
+        // In Protect the star falling means failure, not a point.
+        if (state.challenge === 'protect') {
+          state.failed = true;
+          showMessage('The star fell! Press R to retry.', 4);
+        } else {
+          state.stars += 1;
+          addScore(100, b.x, b.y - 30, '+100 STAR!');
+          particles.starBurst(b.x, b.y);
+          if (starSound) starSound();
+          // Win-by-stars challenges (knockdown, tower, catapult) are won
+          // when every star is down; the bridge is won at the flag, and
+          // free play has no win state.
+          if (state.stars >= state.starsTotal && !state.complete && state.winOnStars) {
+            state.complete = true;
+            const e = awardEfficiency(b.x, b.y - 70);
+            const label = (CHALLENGES.find((c) => c.id === state.challenge) ?? {}).label ?? state.challenge;
+            if (state.challenge === 'knockdown') {
+              state.completeText = `All ${state.starsTotal} stars down! Tower demolished! ${starStr(e.stars)} +${e.bonus} efficiency`;
+            } else {
+              state.completeText = `${label} cleared in ${state.elapsed.toFixed(1)}s! ${starStr(e.stars)} +${e.bonus} efficiency`;
+            }
+            addScore(150, b.x, b.y - 70, '+150 BONUS');
+            if (winSound) winSound();
+          } else if (state.challenge === 'free' && state.stars >= state.starsTotal) {
+            showMessage('All stars down! Build a tower and do it again!', 3);
+          }
         }
       }
       // Bodies that fall into the bridge gap (or off the world) are removed.
@@ -209,9 +268,36 @@ export function createGame(randomSeed = 1) {
       const cargo = physics.bodies.find((b) => b.isCargo && !b.dead);
       if (cargo && cargo.x > state.goal.x0 && cargo.x < state.goal.x1 && cargo.y > FIELD.groundY - 120) {
         state.complete = true;
-        state.completeText = `Bridge crossed in ${state.elapsed.toFixed(1)}s with ${state.planksUsed} planks!`;
+        const e = awardEfficiency(cargo.x, cargo.y - 50);
+        state.completeText = `Bridge crossed in ${state.elapsed.toFixed(1)}s with ${state.planksUsed} planks (par ${state.par?.planks ?? '?'})! ${starStr(e.stars)} +${e.bonus} efficiency`;
         addScore(250, cargo.x, cargo.y - 50, '+250 GOAL!');
         particles.confetti(cargo.x, cargo.y - 40);
+        if (winSound) winSound();
+      }
+    }
+    // Protect: rain a gentler bomb near the star every 2s; survive 20s to win.
+    // The gentler blast (radius 120, power 400) is the tuning that makes a
+    // roof overhead enough: a full-strength bomb on the roof still shoves the
+    // star sideways off its pedestal, a few px per hit, until it falls.
+    if (state.challenge === 'protect' && !state.complete && !state.failed) {
+      state.bombTimer += STEP;
+      if (state.bombTimer >= 2.0) {
+        state.bombTimer = 0;
+        spawnBomb(560 + random() * 200, 120, 120, 400);
+      }
+      if (state.elapsed >= 20) {
+        state.complete = true;
+        const starBody = physics.bodies.find((b) => b.isTarget && !b.dead);
+        const moved = starBody && state.starStart
+          ? Math.hypot(starBody.x - state.starStart.x, starBody.y - state.starStart.y) : 99;
+        const stars = moved < 6 ? 3 : 2;
+        const bonus = stars === 3 ? 150 : 100;
+        if (!state.efficiencyAwarded) {
+          state.efficiencyAwarded = true;
+          addScore(bonus, 660, 480, `+${bonus} EFFICIENCY`);
+        }
+        state.completeText = `Star protected for 20.0s! ${starStr(stars)} +${bonus} efficiency`;
+        particles.confetti(660, 500);
         if (winSound) winSound();
       }
     }
