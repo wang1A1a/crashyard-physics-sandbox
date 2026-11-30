@@ -46,6 +46,10 @@ export function createParticles(random) {
     spawn(x, y, { count: 26, speed: 240, up: 140, life: 0.9, size: 4, colors: ['#ffd23f', '#fff3b0', '#f2c94c'], gravity: 300 });
   }
 
+  function woodChips(x, y) {
+    spawn(x, y, { count: 16, speed: 220, up: 90, life: 0.7, size: 4, colors: ['#c98f4e', '#a06a2e', '#e0aa68', '#8a5a2a'], gravity: 700 });
+  }
+
   function trail(x, y, color) {
     if (list.length >= MAX_PARTICLES) return;
     list.push({ x, y, vx: 0, vy: 0, life: 0, max: 0.35, size: 4, color, gravity: 0 });
@@ -72,5 +76,5 @@ export function createParticles(random) {
     }
   }
 
-  return { list, texts, spawn, dust, sparks, explosion, confetti, starBurst, trail, popup, step };
+  return { list, texts, spawn, dust, sparks, explosion, confetti, starBurst, woodChips, trail, popup, step };
 }

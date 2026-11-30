@@ -288,6 +288,28 @@ export function createRenderer(canvas) {
       ctx.fillStyle = PALETTE.woodDark;
       ctx.beginPath(); ctx.arc(-hw + 7, 0, 2, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(hw - 7, 0, 2, 0, Math.PI * 2); ctx.fill();
+      // Stress tint: a plank under load flushes red, and a nearly-breaking
+      // one shows a jagged crack along its midline. Colour only — the
+      // physics behind stress is what decides a fracture.
+      const stress = b.stress ?? 0;
+      if (stress > 0.05) {
+        ctx.fillStyle = `rgba(255, 60, 20, ${stress * 0.5})`;
+        roundRect(ctx, -hw, -hh, b.w, b.h, 5);
+        ctx.fill();
+      }
+      if (stress > 0.7) {
+        ctx.strokeStyle = 'rgba(60, 10, 0, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-hw + 4, 0);
+        const n = 5;
+        for (let i = 1; i < n; i += 1) {
+          const x = -hw + 4 + ((b.w - 8) * i) / n;
+          ctx.lineTo(x, i % 2 === 0 ? -3 : 3);
+        }
+        ctx.lineTo(hw - 4, 0);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

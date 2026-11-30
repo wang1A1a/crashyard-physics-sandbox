@@ -1,5 +1,5 @@
-// CRASHYARD v1.1 acceptance tests (A stage).
-// Usage: node tools/test-yard.mjs
+// CRASHYARD v1.2 acceptance tests (A stage + B stage: undo, slow-mo,
+// plank stress fracture). Usage: node tools/test-yard.mjs
 // Drives the real game in headless Chrome through the window.__game hook:
 // loads challenges, places pieces, steps the fixed 1/60s simulation
 // directly (plus the live rAF loop), and asserts outcomes. Exits non-zero
@@ -151,14 +151,25 @@ try {
   await step(150);
   r = await cdp.eval(`(() => ({ bombs: __game.physics.bodies.filter((b) => b.label === 'bomb').length }))()`);
   check('protect bombs rain down', r.bombs >= 1, `live bombs=${r.bombs}`);
-  let resolved = null;
-  for (let i = 0; i < 12; i += 1) {
-    await step(120);
-    const s = await cdp.eval(`(() => ({ failed: __game.state.failed, complete: __game.state.complete, elapsed: __game.state.elapsed }))()`);
-    if (s.failed) { resolved = 'failed'; break; }
-    if (s.complete) { resolved = 'complete'; break; }
-  }
-  check('protect without a shield resolves (star falls)', resolved === 'failed', `resolved=${resolved}`);
+  // Protect failure path: a star that ends up on the ground means failure.
+  // The star is placed off the pedestal in mid-air (as if blasted off it)
+  // and must be marked failed once it lands. This is the deterministic form
+  // of the check: triggering it with a real bomb is chaotic — the planted
+  // bomb rolls into the star and only shoves it around the pedestal, and
+  // whether the rain bombs then knock it off depends on their random
+  // sequence — so a bomb-based assertion flipped between runs.
+  // (The unshielded 20s rain itself is not asserted to fail: the star can
+  // legitimately survive it when the bombs miss. The 20s survival path is
+  // covered by the roof test below.)
+  await cdp.eval(`(() => {
+    __game.loadChallenge('protect');
+    const star = __game.physics.bodies.find((b) => b.isTarget);
+    star.x = 800; star.y = 540; star.vx = 0; star.vy = 0;
+    return 1;
+  })()`);
+  await step(60);
+  r = await cdp.eval(`(() => ({ failed: __game.state.failed, complete: __game.state.complete }))()`);
+  check('protect star on the ground means failure', r.failed === true && r.complete === false, `failed=${r.failed} complete=${r.complete}`);
   // With a wide roof: three-crate pillars + two roof layers well above the star.
   await cdp.eval(`(() => {
     __game.loadChallenge('protect');
@@ -170,6 +181,164 @@ try {
   await step(1350);
   r = await cdp.eval(`(() => ({ failed: __game.state.failed, complete: __game.state.complete, text: __game.state.completeText, elapsed: __game.state.elapsed.toFixed(1) }))()`);
   check('protect with a roof survives 20s', r.complete === true && r.failed === false, r.text || `failed=${r.failed} elapsed=${r.elapsed}`);
+
+  // ---- B stage: undo, slow-mo, plank stress fracture ----
+  // Shot mode, so the rAF loop does not step the world between our driven
+  // steps: the fracture scenarios are fully deterministic here.
+  await cdp.navigate(`${GAME}?shot=start&seed=1`);
+  await sleep(800);
+
+  // 10. Undo: 3 planks placed (snapshot before each, as main.js does) then
+  // 3 undos remove them one by one and restore the plank count.
+  r = await cdp.eval(`(() => {
+    __game.loadChallenge('free');
+    __game.physics.clearAll();
+    for (const [x1, x2] of [[300, 500], [600, 800], [900, 1100]]) {
+      __game.snapshot();
+      __game.spawnPlank(x1, 600, x2, 600);
+    }
+    return { planks: __game.physics.bodies.filter((b) => b.material === 'wood').length, used: __game.state.planksUsed, hist: __game.historyLength() };
+  })()`);
+  check('undo setup: 3 planks placed', r.planks === 3 && r.used === 3 && r.hist === 3, `planks=${r.planks} used=${r.used} hist=${r.hist}`);
+  const undoCounts = [];
+  for (let i = 0; i < 3; i += 1) {
+    const u = await cdp.eval(`(() => {
+      __game.undo();
+      return {
+        planks: __game.physics.bodies.filter((b) => b.material === 'wood').length,
+        used: __game.state.planksUsed,
+      };
+    })()`);
+    undoCounts.push(u.planks);
+  }
+  check('undo removes planks one by one', undoCounts.join(',') === '2,1,0', `counts=${undoCounts.join(',')}`);
+  r = await cdp.eval(`(() => ({ used: __game.state.planksUsed, hist: __game.historyLength() }))()`);
+  check('undo restores plank count', r.used === 0 && r.hist === 0, `used=${r.used} hist=${r.hist}`);
+
+  // 11. Undo after clear restores the field; undo on an empty stack is a
+  // safe no-op with a message, not an error.
+  await cdp.eval(`(() => {
+    __game.loadChallenge('free');
+    __game.physics.clearAll();
+    __game.snapshot(); __game.spawnPlank(300, 600, 500, 600);
+    __game.snapshot(); __game.spawnPlank(600, 600, 800, 600);
+    __game.snapshot(); __game.clearField();
+    return 1;
+  })()`);
+  r = await cdp.eval(`(() => {
+    __game.undo();
+    return {
+      planks: __game.physics.bodies.filter((b) => b.material === 'wood').length,
+      used: __game.state.planksUsed,
+    };
+  })()`);
+  check('undo after clear restores planks', r.planks === 2 && r.used === 2, `planks=${r.planks} used=${r.used}`);
+  r = await cdp.eval(`(() => {
+    __game.loadChallenge('free'); // fresh challenge clears the history
+    const ok = __game.undo();
+    return { ok, msg: __game.state.message };
+  })()`);
+  check('undo on empty stack is a safe no-op', r.ok === false && r.msg === 'Nothing to undo', `ok=${r.ok} msg="${r.msg}"`);
+
+  // 12. Slow-mo: the button toggles timeScale 1 <-> 0.25 and the label
+  // follows; KeyT does the same, and Ctrl+Z undoes from the keyboard.
+  r = await cdp.eval(`(() => {
+    const btn = document.getElementById('btn-slowmo');
+    btn.click();
+    const slow = { scale: window.__getTimeScale(), label: btn.textContent };
+    btn.click();
+    const normal = { scale: window.__getTimeScale(), label: btn.textContent };
+    return { slow, normal };
+  })()`);
+  check('slow-mo button toggles 0.25x', r.slow.scale === 0.25 && r.slow.label.includes('Normal'), `scale=${r.slow.scale} label="${r.slow.label}"`);
+  check('slow-mo button toggles back to 1x', r.normal.scale === 1 && r.normal.label.includes('Slow-mo'), `scale=${r.normal.scale} label="${r.normal.label}"`);
+  r = await cdp.eval(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT' }));
+    const slow = window.__getTimeScale();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT' }));
+    return { slow, back: window.__getTimeScale() };
+  })()`);
+  check('KeyT toggles slow motion', r.slow === 0.25 && r.back === 1, `slow=${r.slow} back=${r.back}`);
+  r = await cdp.eval(`(() => {
+    __game.loadChallenge('free');
+    __game.physics.clearAll();
+    __game.snapshot(); __game.spawnPlank(300, 600, 500, 600);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', ctrlKey: true }));
+    return { planks: __game.physics.bodies.filter((b) => b.material === 'wood').length };
+  })()`);
+  check('Ctrl+Z undoes from the keyboard', r.planks === 0, `planks=${r.planks}`);
+
+  // 13a. Fracture trio 1/3 — bridge: cargo at 320px/s crosses without
+  // breaking the plank (threshold 250; bridge peak < 30).
+  await cdp.eval(`(() => {
+    __game.loadChallenge('bridge');
+    __game.spawnPlank(660, 617, 940, 617);
+    __game.launchCargo();
+    return 1;
+  })()`);
+  await step(300);
+  r = await cdp.eval(`(() => {
+    const planks = __game.physics.bodies.filter((b) => b.kind === 'rect' && b.material === 'wood' && !b.isStatic);
+    return { complete: __game.state.complete, widths: planks.map((b) => Math.round(b.w)) };
+  })()`);
+  check('fracture: bridge cargo never breaks a plank', r.complete === true && r.widths.includes(280), `complete=${r.complete} widths=${r.widths}`);
+
+  // 13b. Fracture trio 2/3 — knockdown tower settles 5s without breaking.
+  await cdp.eval(`(() => { __game.loadChallenge('knockdown'); return 1; })()`);
+  await step(300);
+  r = await cdp.eval(`(() => {
+    const planks = __game.physics.bodies.filter((b) => b.kind === 'rect' && b.material === 'wood' && !b.isStatic);
+    return { widths: planks.map((b) => Math.round(b.w)) };
+  })()`);
+  check('fracture: settled tower never breaks a plank', r.widths.join(',') === '190,120', `widths=${r.widths}`);
+
+  // 13c. Fracture trio 3/3 — a bomb touching a plank splits it in two.
+  await cdp.eval(`(() => {
+    __game.loadChallenge('free');
+    __game.physics.clearAll();
+    __game.spawnPlank(400, 617, 700, 617);
+    __game.spawnBomb(550, 595);
+    return 1;
+  })()`);
+  await step(300);
+  r = await cdp.eval(`(() => {
+    const planks = __game.physics.bodies.filter((b) => b.kind === 'rect' && b.material === 'wood' && !b.isStatic);
+    return { widths: planks.map((b) => Math.round(b.w)) };
+  })()`);
+  check('fracture: bomb touching a plank splits it in two', r.widths.join(',') === '140,140', `widths=${r.widths}`);
+
+  // 13d. Knockdown: a bomb planted on the tower splits at least one plank.
+  await cdp.eval(`(() => {
+    __game.loadChallenge('knockdown');
+    __game.spawnBomb(660, 486);
+    return 1;
+  })()`);
+  await step(300);
+  r = await cdp.eval(`(() => {
+    const planks = __game.physics.bodies.filter((b) => b.kind === 'rect' && b.material === 'wood' && !b.isStatic);
+    return { count: planks.length, widths: planks.map((b) => Math.round(b.w)) };
+  })()`);
+  check('fracture: bomb on the knockdown tower splits a plank', r.count > 2, `count=${r.count} widths=${r.widths}`);
+
+  // 13e. Stress is recorded: a box dropped on a plank shows stress > 0.05
+  // at some sampled step (the red tint the renderer draws comes from it).
+  r = await cdp.eval(`(() => {
+    __game.loadChallenge('free');
+    __game.physics.clearAll();
+    __game.spawnPlank(400, 617, 800, 617);
+    let max = 0;
+    for (let drop = 0; drop < 5; drop += 1) {
+      const box = __game.spawnBox(600, 540);
+      for (let i = 0; i < 90; i += 1) {
+        __game.step();
+        const p = __game.physics.bodies.find((b) => b.kind === 'rect' && b.material === 'wood' && !b.isStatic);
+        if (p) max = Math.max(max, p.stress ?? 0);
+      }
+      __game.physics.removeBody(box);
+    }
+    return { maxStress: max };
+  })()`);
+  check('stress: dropped box stresses the plank (tint source)', r.maxStress > 0.05, `maxStress=${r.maxStress.toFixed(3)}`);
 
   // 8. Frame rate on the free scene.
   await cdp.navigate(GAME);

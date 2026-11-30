@@ -2,7 +2,7 @@
 // that turn physics events into points. No drawing and no DOM in here —
 // main.js wires this to the renderer and the toolbar.
 import { CHALLENGES, FIELD, STEP } from './config.js';
-import { createPhysics, makeCircle, makeRect, EVENT_EXPLODE } from './physics.js';
+import { createPhysics, makeCircle, makeRect, EVENT_EXPLODE, EVENT_FRACTURE } from './physics.js';
 import { createParticles } from './particles.js';
 import { createRandom } from './random.js';
 import { buildChallenge } from './levels.js';
@@ -16,6 +16,64 @@ export function createGame(randomSeed = 1) {
   let explodeSound = null;
   let starSound = null;
   let winSound = null;
+  let crackSound = null;
+
+  // Undo history: snapshots of the world before each player edit (cap 30,
+  // oldest dropped). A snapshot holds every body (static ones too — pegs
+  // and stops are part of the scene), the constraints by body id, and the
+  // score/progress state. Particles are visual only and are not snapshotted.
+  const HISTORY_LIMIT = 30;
+  const history = [];
+
+  function snapshot() {
+    history.push({
+      bodies: JSON.parse(JSON.stringify(physics.bodies)),
+      constraints: physics.constraints.map((c) => ({
+        kind: c.kind, aId: c.a.id, bId: c.b.id,
+        ax: c.ax, ay: c.ay, bx: c.bx, by: c.by, rest: c.rest, stiffness: c.stiffness,
+      })),
+      score: state.score,
+      stars: state.stars,
+      ballsUsed: state.ballsUsed,
+      boxesUsed: state.boxesUsed,
+      planksUsed: state.planksUsed,
+      elapsed: state.elapsed,
+      launched: state.launched,
+      complete: state.complete,
+      completeText: state.completeText,
+      failed: state.failed,
+      efficiencyAwarded: state.efficiencyAwarded,
+    });
+    if (history.length > HISTORY_LIMIT) history.shift();
+  }
+
+  function undo() {
+    const snap = history.pop();
+    if (!snap) { showMessage('Nothing to undo', 1.5); return false; }
+    const bodies = snap.bodies.map((b) => ({ ...b }));
+    physics.bodies.length = 0;
+    for (const b of bodies) physics.bodies.push(b);
+    physics.constraints.length = 0;
+    for (const c of snap.constraints) {
+      const a = bodies.find((b) => b.id === c.aId);
+      const b = bodies.find((b) => b.id === c.bId);
+      if (a && b) physics.addConstraint(c.kind, a, b, c.ax, c.ay, c.bx, c.by, c.rest, c.stiffness);
+    }
+    physics.releaseGrab();
+    state.score = snap.score;
+    state.stars = snap.stars;
+    state.ballsUsed = snap.ballsUsed;
+    state.boxesUsed = snap.boxesUsed;
+    state.planksUsed = snap.planksUsed;
+    state.elapsed = snap.elapsed;
+    state.launched = snap.launched;
+    state.complete = snap.complete;
+    state.completeText = snap.completeText;
+    state.failed = snap.failed;
+    state.efficiencyAwarded = snap.efficiencyAwarded;
+    showMessage('Undone', 1.2);
+    return true;
+  }
 
   const physics = createPhysics(
     (body, strength, x, y) => {
@@ -93,6 +151,7 @@ export function createGame(randomSeed = 1) {
 
   function loadChallenge(id) {
     state.challenge = id;
+    history.length = 0; // New challenge, fresh undo stack.
     state.stars = 0;
     state.starsTotal = 0;
     state.ballsUsed = 0;
@@ -172,6 +231,7 @@ export function createGame(randomSeed = 1) {
     const cx = x1 + (Math.cos(angle) * clamped) / 2;
     const cy = y1 + (Math.sin(angle) * clamped) / 2;
     const b = makeRect(cx, cy, clamped, 10, { material: 'wood', color: '#c98f4e', density: 0.7, angle });
+    b.bornAt = physics.now();
     physics.addBody(b);
     state.planksUsed += 1;
     return b;
@@ -212,6 +272,10 @@ export function createGame(randomSeed = 1) {
     physics.step(STEP, events);
     for (const e of events) {
       if (e.type === EVENT_EXPLODE) addScore(0, e.x, e.y, 'BOOM!');
+      if (e.type === EVENT_FRACTURE) {
+        particles.woodChips(e.x, e.y);
+        if (crackSound) crackSound();
+      }
     }
     particles.step(STEP);
     // Stars knocked to the ground count, once each.
@@ -310,12 +374,14 @@ export function createGame(randomSeed = 1) {
     state, physics, particles, random,
     loadChallenge, reset, clearField,
     spawnBall, spawnBox, spawnWheel, spawnBomb, spawnRocket, spawnPlank,
-    launchCargo, showMessage, addScore, step,
+    launchCargo, showMessage, addScore, step, snapshot, undo,
+    historyLength() { return history.length; },
     onSounds(hooks) {
       impactSound = hooks.impact ?? null;
       explodeSound = hooks.explode ?? null;
       starSound = hooks.star ?? null;
       winSound = hooks.win ?? null;
+      crackSound = hooks.crack ?? null;
     },
   };
 }

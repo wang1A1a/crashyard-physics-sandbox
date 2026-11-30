@@ -37,11 +37,14 @@ game.onSounds({
   explode: () => audio.boom(),
   star: () => audio.star(),
   win: () => audio.win(),
+  crack: () => audio.crack(),
 });
 
 let screen = SCREEN_TITLE;
 let gravityIndex = 1; // Earth
 let best = 0;
+let timeScale = 1; // 1 = normal, 0.25 = slow motion (KeyT / slow-mo button).
+window.__getTimeScale = () => timeScale; // Test hook.
 
 function announce(message) { status.textContent = message; }
 
@@ -51,6 +54,7 @@ function updateHud() {
   starsEl.textContent = `★ ${s.stars}/${s.starsTotal}`;
   gravityEl.textContent = GRAVITY_MODES[gravityIndex].label;
   document.getElementById('btn-pause').textContent = s.paused ? '▶ Resume 继续' : '⏸ Pause 暂停';
+  document.getElementById('btn-slowmo').textContent = timeScale === 1 ? '🐢 Slow-mo' : '▶ 1× Normal';
   for (const btn of toolbarEl.querySelectorAll('button')) {
     btn.classList.toggle('active', btn.dataset.tool === input.tool);
   }
@@ -78,6 +82,12 @@ function cycleGravity() {
   gravityIndex = (gravityIndex + 1) % GRAVITY_MODES.length;
   game.physics.setGravityScale(GRAVITY_MODES[gravityIndex].scale);
   game.showMessage(`Gravity: ${GRAVITY_MODES[gravityIndex].label}`, 2);
+  updateHud();
+}
+
+function toggleSlowMo() {
+  timeScale = timeScale === 1 ? 0.25 : 1;
+  game.showMessage(timeScale === 0.25 ? 'Slow motion 0.25× — watch it fall!' : 'Back to normal speed 1×', 2);
   updateHud();
 }
 
@@ -121,6 +131,7 @@ const input = createInput(canvas, (cx, cy) => renderer.toField(cx, cy), {
   releaseGrab: () => game.physics.releaseGrab(),
   spawn: (tool, x, y) => {
     if (screen !== SCREEN_PLAY) { startGame(); return; }
+    game.snapshot();
     const px = Math.max(30, Math.min(1250, x));
     const py = Math.max(80, Math.min(600, y));
     if (tool === 'ball') game.spawnBall(px, py);
@@ -133,6 +144,7 @@ const input = createInput(canvas, (cx, cy) => renderer.toField(cx, cy), {
   },
   spawnPlank: (x1, y1, x2, y2) => {
     if (screen !== SCREEN_PLAY) return;
+    game.snapshot();
     const b = game.spawnPlank(x1, y1, x2, y2);
     if (b) { audio.clack(); updateHud(); }
   },
@@ -140,6 +152,7 @@ const input = createInput(canvas, (cx, cy) => renderer.toField(cx, cy), {
     if (screen !== SCREEN_PLAY) { startGame(); return; }
     const body = game.physics.bodyAt(x, y);
     if (body && !body.isStatic) {
+      game.snapshot();
       game.physics.removeBody(body);
       game.particles.dust(x, y, 200);
       audio.click();
@@ -151,6 +164,7 @@ const input = createInput(canvas, (cx, cy) => renderer.toField(cx, cy), {
       : `${tool === 'spring' ? 'Spring 弹簧' : 'Rope 绳索'}: first click missed a body — click a body first`;
   },
   makeLink: (tool, from, to) => {
+    game.snapshot();
     const a = from.body ? localAnchor(from.body, from.x, from.y) : pegAnchor(from.x, from.y);
     const b = to.body ? localAnchor(to.body, to.x, to.y) : pegAnchor(to.x, to.y);
     const rest = Math.hypot(to.x - from.x, to.y - from.y);
@@ -159,8 +173,10 @@ const input = createInput(canvas, (cx, cy) => renderer.toField(cx, cy), {
     toolHintEl.textContent = `${tool === 'spring' ? 'Spring 弹簧' : 'Rope 绳索'} linked!`;
   },
   onPause: togglePause,
-  onReset: () => { game.reset(); screen = SCREEN_PLAY; game.state.paused = false; updateHud(); },
-  onClear: () => { game.clearField(); updateHud(); },
+  onReset: () => { game.snapshot(); game.reset(); screen = SCREEN_PLAY; game.state.paused = false; updateHud(); },
+  onClear: () => { game.snapshot(); game.clearField(); updateHud(); },
+  onUndo: () => { game.undo(); updateHud(); },
+  onSlowMo: toggleSlowMo,
   onGravity: cycleGravity,
   onLaunch: () => { if (game.launchCargo()) audio.launch(); updateHud(); },
   onMute: () => {
@@ -188,8 +204,10 @@ for (const c of CHALLENGES) {
   tabsEl.appendChild(btn);
 }
 document.getElementById('btn-pause').addEventListener('click', () => { audio.unlock(); togglePause(); });
-document.getElementById('btn-reset').addEventListener('click', () => { audio.click(); game.reset(); screen = SCREEN_PLAY; game.state.paused = false; updateHud(); });
-document.getElementById('btn-clear').addEventListener('click', () => { audio.click(); game.clearField(); updateHud(); });
+document.getElementById('btn-reset').addEventListener('click', () => { audio.click(); game.snapshot(); game.reset(); screen = SCREEN_PLAY; game.state.paused = false; updateHud(); });
+document.getElementById('btn-clear').addEventListener('click', () => { audio.click(); game.snapshot(); game.clearField(); updateHud(); });
+document.getElementById('btn-undo').addEventListener('click', () => { audio.click(); game.undo(); updateHud(); });
+document.getElementById('btn-slowmo').addEventListener('click', () => { audio.unlock(); toggleSlowMo(); });
 document.getElementById('btn-launch').addEventListener('click', () => { audio.unlock(); if (game.launchCargo()) audio.launch(); updateHud(); });
 document.getElementById('btn-gravity').addEventListener('click', () => { audio.click(); cycleGravity(); });
 document.getElementById('btn-mute').addEventListener('click', () => {
@@ -222,7 +240,7 @@ function runGame() {
 
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    accumulator += Math.min((now - last) / 1000, MAX_FRAME) * timeScale;
     last = now;
     if (screen === SCREEN_PLAY || screen === SCREEN_TITLE) {
       while (accumulator >= STEP && (screen === SCREEN_PLAY || screen === SCREEN_TITLE)) {

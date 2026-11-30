@@ -58,6 +58,7 @@ export function createAudio() {
       tone(90, 0.1, 'sine', v, -40);
     },
     clack() { noise(0.05, 0.12, 1800); tone(320, 0.05, 'square', 0.04, -120); },
+    crack() { noise(0.15, 0.22, 2400); tone(140, 0.12, 'triangle', 0.1, -70); },
     boom() {
       noise(0.6, 0.4, 300);
       tone(70, 0.55, 'sine', 0.35, -45);

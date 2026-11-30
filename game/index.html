@@ -8,18 +8,18 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #11141b; font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
   #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .bar { position: fixed; left: 0; right: 0; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: rgba(16, 22, 32, 0.88); color: #f4f7fa; box-sizing: border-box; }
+  .bar { position: fixed; left: 0; right: 0; z-index: 5; display: flex; align-items: center; gap: 2px; padding: 5px 5px; background: rgba(16, 22, 32, 0.88); color: #f4f7fa; box-sizing: border-box; }
   #topbar { top: 0; min-height: 46px; flex-wrap: nowrap; overflow: hidden; }
-  #topbar .title { font-weight: 800; font-size: 15px; letter-spacing: 0.5px; white-space: nowrap; }
+  #topbar .title { font-weight: 800; font-size: 12px; letter-spacing: 0; white-space: nowrap; }
   #topbar .title span { color: #ffd23f; }
-  #challenge-tabs { display: flex; gap: 4px; flex-wrap: nowrap; }
-  #topbar .stat { font-weight: 700; font-size: 13px; white-space: nowrap; }
+  #challenge-tabs { display: flex; gap: 2px; flex-wrap: nowrap; }
+  #topbar .stat { font-weight: 700; font-size: 12px; white-space: nowrap; }
   #topbar .stat.stars { color: #ffd23f; }
   #topbar .spacer { flex: 1; min-width: 4px; }
   #bottombar { bottom: 0; min-height: 64px; flex-wrap: wrap; }
   #toolbar { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
   #tool-hint { font-size: 13px; color: #b9c4d0; width: 100%; }
-  button { font: inherit; font-size: 12px; font-weight: 600; color: #f4f7fa; background: #2a3342; border: 1px solid rgba(255,255,255,0.18); border-radius: 8px; padding: 5px 6px; cursor: pointer; white-space: nowrap; }
+  button { font: inherit; font-size: 11px; font-weight: 600; color: #f4f7fa; background: #2a3342; border: 1px solid rgba(255,255,255,0.18); border-radius: 8px; padding: 4px 4px; cursor: pointer; white-space: nowrap; }
   button:hover { background: #3a4658; }
   button.active { background: #ffd23f; color: #1a1a1a; border-color: #ffd23f; }
   button.launch { background: #e5534b; border-color: #e5534b; }
@@ -41,6 +41,8 @@
   <button type="button" id="btn-pause">Pause 暂停</button>
   <button type="button" id="btn-reset">↺ Reset 重置</button>
   <button type="button" id="btn-clear">🧹 Clear 清空</button>
+  <button type="button" id="btn-undo">↩ Undo</button>
+  <button type="button" id="btn-slowmo">🐢 Slow-mo</button>
   <button type="button" id="btn-mute">Sound 声音</button>
 </header>
 <footer id="bottombar" class="bar">

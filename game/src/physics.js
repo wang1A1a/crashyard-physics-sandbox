@@ -7,6 +7,17 @@ import { FIELD, GRAVITY, MAX_BODIES } from './config.js';
 
 export const EVENT_IMPACT = 1;
 export const EVENT_EXPLODE = 2;
+export const EVENT_FRACTURE = 3;
+
+/** Peak normal impulse a plank must take in one substep before it snaps.
+ * Tuned by sweeping the threshold against the real scenarios (probe runs
+ * 2026-11-30, seed 1): bridge cargo at 320px/s peaks below 30; a settling
+ * knockdown tower peaks between 100 and 160; a bomb touching a plank peaks
+ * above 275; a gentle bomb on a Protect roof still breaks roof planks but
+ * the roof holds and the challenge completes at 250 (at 275 the star fell).
+ * 250 sits in the middle of the safe window: ~1.6x above the worst
+ * no-break peak, below every direct-bomb peak. */
+let FRACTURE_THRESHOLD = 250;
 
 let nextId = 1;
 
@@ -46,6 +57,11 @@ export function makeCircle(x, y, radius, opts = {}) {
     sleeping: false,
     sleepTimer: 0,
     dead: false,
+    // Stress tracking for wooden planks: peak records the largest normal
+    // impulse this body took in the current substep; stress is peak scaled
+    // by FRACTURE_THRESHOLD (0..1), recomputed every substep.
+    peak: 0,
+    stress: 0,
   };
 }
 
@@ -80,6 +96,12 @@ export function makeRect(x, y, width, height, opts = {}) {
     sleeping: false,
     sleepTimer: 0,
     dead: false,
+    // Stress tracking (see makeCircle). bornAt is the simulation clock when
+    // this body was created; a fresh plank gets a 0.25s grace period before
+    // it can fracture, so one hard hit cannot shred it in a chain.
+    peak: 0,
+    stress: 0,
+    bornAt: 0,
   };
   if (body.isStatic) { body.invMass = 0; body.invInertia = 0; }
   else body.invInertia = 1 / body.inertia;
@@ -112,6 +134,7 @@ export function createPhysics(onImpact, onExplode) {
   let mouseJoint = null; // {body, lx, ly, tx, ty}
   let gravityScale = 1;
   let shake = 0;
+  let simTime = 0; // Simulation clock, in seconds; bornAt stamps read from it.
   let gap = null; // {x0, x1} or null: a hole in the floor (bridge challenge)
   // Dummy static body standing in for the floor in applyImpulse calls, so
   // ground contacts get real point impulses (and counter-torque) instead of
@@ -251,6 +274,13 @@ export function createPhysics(onImpact, onExplode) {
     let j = -(1 + restitution) * velN / denom;
     const jx = j * nx;
     const jy = j * ny;
+    // Peak impulse for stress/fracture: the largest single hit this body
+    // took in the current substep. (The ground dummy gets a peak field too;
+    // it is never rendered or fractured, so it is harmless.)
+    if (j > 0) {
+      a.peak = Math.max(a.peak ?? 0, j);
+      b.peak = Math.max(b.peak ?? 0, j);
+    }
     if (j > 40) { a.sleeping = false; a.sleepTimer = 0; b.sleeping = false; b.sleepTimer = 0; }
     a.vx -= jx * a.invMass;
     a.vy -= jy * a.invMass;
@@ -558,11 +588,47 @@ export function createPhysics(onImpact, onExplode) {
     }
   }
 
+  /** Snap an over-stressed wooden plank into two halves along its long
+   * axis. The halves inherit angle, velocity and spin, drift apart at
+   * ±30px/s, and start with zero stress and a fresh bornAt so the same hit
+   * cannot shred them again. The original is marked dead; the step loop's
+   * cleanup removes it (and leaves any rope/spring on it inert, the same
+   * way a detonated bomb's constraints are left). At most two pieces are
+   * ever produced, so body count cannot explode. */
+  function tryFracture(b, events) {
+    if (b.kind !== 'rect' || b.material !== 'wood' || b.isStatic || b.dead) return;
+    if (b.w < 60 || (b.stress ?? 0) < 1) return;
+    if (simTime - (b.bornAt ?? 0) < 0.25) return;
+    const c = Math.cos(b.angle);
+    const s = Math.sin(b.angle);
+    const halfLen = b.w / 2;
+    const off = b.w / 4;
+    let made = 0;
+    for (const sign of [-1, 1]) {
+      const half = makeRect(b.x + c * off * sign, b.y + s * off * sign, halfLen, b.h, {
+        material: 'wood', color: b.color, density: 0.7, angle: b.angle,
+        vx: b.vx, vy: b.vy, angVel: b.angVel,
+        restitution: b.restitution, friction: b.friction,
+      });
+      half.vx += c * 30 * sign;
+      half.vy += s * 30 * sign;
+      half.stress = 0;
+      half.peak = 0;
+      half.bornAt = simTime;
+      if (addBody(half)) made += 1;
+    }
+    if (made > 0) {
+      b.dead = true;
+      if (events) events.push({ type: EVENT_FRACTURE, x: b.x, y: b.y });
+    }
+  }
+
   /** Advance the simulation by dt seconds (fixed step from the caller). */
   function step(dt, events) {
     const sub = 2;
     const h = dt / sub;
     for (let s = 0; s < sub; s += 1) {
+      simTime += h;
       for (const b of bodies) {
         if (b.isStatic || b.dead) continue;
         // A bomb's fuse and a rocket's burn run even while the body sleeps.
@@ -623,6 +689,24 @@ export function createPhysics(onImpact, onExplode) {
         }
         for (const b of bodies) if (!b.dead) collideWithBounds(b, h);
       }
+      // Stress: each wooden plank's peak impulse this substep, scaled by
+      // the fracture threshold, then the peak resets for the next substep.
+      // The displayed stress lingers briefly (0.95 decay per substep, so a
+      // hard hit keeps the plank flushed red for a fraction of a second
+      // instead of a single substep — otherwise the tint would be
+      // invisible to the eye). Decay can only lower stress after the hit,
+      // so it can never cause a stale fracture: after the 0.25s newborn
+      // grace (30 substeps) a stress of 1 has decayed to 0.21.
+      // Over-stressed planks snap in two (at most two pieces each).
+      for (const b of bodies) {
+        if (b.dead) continue;
+        if (b.kind === 'rect' && b.material === 'wood' && !b.isStatic) {
+          const fresh = clamp((b.peak ?? 0) / FRACTURE_THRESHOLD, 0, 1);
+          b.stress = Math.max(fresh, (b.stress ?? 0) * 0.95);
+          b.peak = 0;
+          tryFracture(b, events);
+        }
+      }
       for (let i = bodies.length - 1; i >= 0; i -= 1) {
         if (bodies[i].dead) bodies.splice(i, 1);
       }
@@ -647,6 +731,9 @@ export function createPhysics(onImpact, onExplode) {
     bodies, constraints,
     addBody, removeBody, clearDynamic, clearAll, addConstraint,
     bodyAt, grab, moveGrab, releaseGrab, explode,
+    now() { return simTime; },
+    getFractureThreshold() { return FRACTURE_THRESHOLD; },
+    setFractureThreshold(v) { FRACTURE_THRESHOLD = v; },
     get mouseJoint() { return mouseJoint; },
     get shake() { return shake; },
     getGap() { return gap; },

@@ -6,6 +6,13 @@
 
 CRASHYARD 撞击工场 — a 2D physics sandbox game: build towers, bridges and wild machines with balls, boxes, planks, wheels, springs, ropes, bombs and rockets, then knock them down. Six challenges: Free Play, Knockdown, Bridge, Tower, Catapult and Protect.
 
+## What's new in v1.2
+
+- **Undo (Ctrl+Z / ↩ Undo)** — every edit (spawn a piece, lay a plank, erase, link a spring/rope, clear, reset) snapshots the world first; Ctrl+Z, Cmd+Z or the Undo button steps back through up to 30 snapshots, restoring bodies, constraints, score and piece counts.
+- **Slow motion (T / 🐢 Slow-mo)** — toggles the simulation to 0.25× so you can watch a tower collapse frame by frame; the button label switches to ▶ 1× Normal to go back.
+- **Plank stress fracture** — wooden planks now track the peak impulse of every hit. A plank under load blushes red (and shows a jagged crack line when it is close to breaking), then snaps in two along its length with a crack sound and a burst of wood chips. The fracture threshold (250) is tuned so bridge cargo at full speed and a settled tower never break a plank, while a bomb touching one always does.
+- **Top bar fits 1280px** — tighter spacing so the new Undo and Slow-mo buttons (and Sound) are all reachable at the screenshot width.
+
 ## What's new in v1.1
 
 - **Three new challenges** — Tower （高塔挑战， stack crates and planks to reach the high star), Catapult （投石机， release the red ball down a steep ramp to smash the tower), Protect （护星挑战， shield the gold star from a rain of bombs for 20 seconds).

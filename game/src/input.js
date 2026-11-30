@@ -2,7 +2,7 @@
 // tool selection too; this module owns the pointer itself: grabbing and
 // throwing bodies, drag-to-place planks, two-click springs and ropes, and
 // clicking to spawn or erase. Keys: 1-9/0 tools, Space pause, R reset,
-// C clear, G gravity, L launch, M mute.
+// C clear, G gravity, L launch, M mute, Ctrl/⌘+Z undo, T slow motion.
 import { TOOLS } from './config.js';
 
 const TOOL_KEYS = {};
@@ -90,6 +90,8 @@ export function createInput(canvas, toField, actions) {
     else if (event.code === 'KeyG') { if (actions.onGravity) actions.onGravity(); }
     else if (event.code === 'KeyL') { if (actions.onLaunch) actions.onLaunch(); }
     else if (event.code === 'KeyM') { if (actions.onMute) actions.onMute(); }
+    else if (event.code === 'KeyZ' && (event.ctrlKey || event.metaKey)) { if (actions.onUndo) actions.onUndo(); }
+    else if (event.code === 'KeyT') { if (actions.onSlowMo) actions.onSlowMo(); }
     else if (event.code === 'Escape') { linkPending = null; plankDrag = null; }
   });
   window.addEventListener('blur', () => { actions.releaseGrab(); mouse.down = false; });
